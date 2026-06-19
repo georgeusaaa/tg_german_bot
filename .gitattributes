@@ -1,0 +1,8 @@
+# .gitattributes
+# Автоматически определять язык для файлов
+
+*.py linguist-language=Python
+*.md linguist-language=Markdown
+*.txt linguist-language=Text
+*.env linguist-language=DotEnv
+*.example linguist-language=DotEnv
