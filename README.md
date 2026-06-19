@@ -45,7 +45,7 @@
 
 ```bash
 # 1. Клонируем репозиторий
-git clone https://github.com/yourusername/tg_german_bot.git
+git clone https://github.com/georgeusaaa/tg_german_bot.git
 cd tg_german_bot
 
 # 2. Создаем виртуальное окружение
