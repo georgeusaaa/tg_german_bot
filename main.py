@@ -1,5 +1,6 @@
 # main.py
 import asyncio
+import html
 import logging
 import sqlite3
 from datetime import datetime
@@ -10,7 +11,7 @@ from aiogram.types import (
     KeyboardButton,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
-    CallbackQuery  # <-- ДОБАВЛЯЕМ ЭТОТ ИМПОРТ
+    CallbackQuery
 )
 from aiogram.filters import CommandStart
 from aiogram.client.default import DefaultBotProperties
@@ -21,15 +22,8 @@ import config
 import database as db
 from bot_quiz import router as quiz_router
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=getattr(logging, config.LOG_LEVEL, logging.INFO))
 
-# Создаем сессию
-session = AiohttpSession()
-bot = Bot(
-    token=config.TOKEN,
-    default=DefaultBotProperties(parse_mode="HTML"),
-    session=session
-)
 dp = Dispatcher()
 dp.include_router(quiz_router)
 scheduler = AsyncIOScheduler()
@@ -62,13 +56,13 @@ async def cmd_start(message: Message):
         level_name = config.LEVELS.get(level, level)
 
         await message.answer(
-            f"Привет, {message.from_user.first_name}! 🇩🇪\n"
+            f"Привет, {html.escape(message.from_user.first_name)}! 🇩🇪\n"
             f"Я твой тренажер немецкого языка.\n\n"
-            f"📊 Твой текущий уровень: **{level} ({level_name})**\n"
+            f"📊 Твой текущий уровень: <b>{level} ({level_name})</b>\n"
             f"📚 Изучено слов: {stats.get('total_words', 0)}\n"
             f"🔥 Стрик: {stats.get('streak', 0)} дней\n\n"
             f"📋 Расписание:\n"
-            f"• Пн - Сб: 15 новых слов в день + тест\n"
+            f"• Пн - Сб: {config.WORDS_PER_DAY.get(level, 15)} новых слов в день + тест\n"
             f"• Вс: День повторения, тест за неделю\n\n"
             f"Используй кнопки ниже для управления!",
             reply_markup=get_main_keyboard()
@@ -84,8 +78,8 @@ async def show_streak(message: Message):
         stats = db.get_user_stats(message.from_user.id)
         if stats:
             await message.answer(
-                f"🔥 **Твой стрик:** {stats['streak']} дней непрерывных занятий!\n"
-                f"📚 **Всего слов:** {stats['total_words']}"
+                f"🔥 <b>Твой стрик:</b> {stats['streak']} дней непрерывных занятий!\n"
+                f"📚 <b>Всего слов:</b> {stats['total_words']}"
             )
         else:
             await message.answer("Начни заниматься, чтобы увидеть статистику!")
@@ -100,7 +94,7 @@ async def show_stats(message: Message):
         stats = db.get_user_stats(message.from_user.id)
         if stats:
             await message.answer(
-                f"📊 **Твоя статистика:**\n\n"
+                f"📊 <b>Твоя статистика:</b>\n\n"
                 f"📚 Всего изучено слов: {stats['total_words']}\n"
                 f"🔥 Стрик: {stats['streak']} дней\n"
                 f"📖 Уровень: {stats['level']} ({config.LEVELS.get(stats['level'], stats['level'])})\n"
@@ -122,14 +116,15 @@ async def show_all_words(message: Message):
             await message.answer("Ты еще не изучил ни одного слова. Дождись первой утренней рассылки!")
             return
 
-        text = "📚 **Твой изученный словарь:**\n\n"
-        for g, r, example in words[:30]:
-            text += f"• 🇩🇪 {g} — 🇷🇺 {r}\n"
+        limit = config.MAX_WORDS_PER_MESSAGE
+        text = "📚 <b>Твой изученный словарь:</b>\n\n"
+        for g, r, example in words[:limit]:
+            text += f"• 🇩🇪 {html.escape(g)} — 🇷🇺 {html.escape(r)}\n"
             if example:
-                text += f"  📝 {example}\n"
+                text += f"  📝 {html.escape(example)}\n"
 
-        if len(words) > 30:
-            text += f"\n... и еще {len(words) - 30} слов."
+        if len(words) > limit:
+            text += f"\n... и еще {len(words) - limit} слов."
 
         await message.answer(text, reply_markup=get_quiz_inline_keyboard("all"))
     except Exception as e:
@@ -153,8 +148,8 @@ async def change_level(message: Message):
         current_level = current_stats.get('level', 'A1') if current_stats else 'A1'
 
         await message.answer(
-            f"📖 **Смена уровня**\n\n"
-            f"Твой текущий уровень: **{current_level}**\n\n"
+            f"📖 <b>Смена уровня</b>\n\n"
+            f"Твой текущий уровень: <b>{current_level}</b>\n\n"
             f"Выбери новый уровень:",
             reply_markup=kb
         )
@@ -169,10 +164,14 @@ async def handle_level_change(callback: CallbackQuery):
         new_level = callback.data.split(":")[1]
         user_id = callback.from_user.id
 
+        if new_level not in config.LEVELS:
+            await callback.answer("Неизвестный уровень", show_alert=True)
+            return
+
         db.update_user_level(user_id, new_level)
 
         await callback.message.answer(
-            f"✅ Уровень изменен на **{new_level}** ({config.LEVELS.get(new_level, new_level)})!\n"
+            f"✅ Уровень изменен на <b>{new_level}</b> ({config.LEVELS.get(new_level, new_level)})!\n"
             f"Завтра утром ты получишь слова нового уровня."
         )
         await callback.answer()
@@ -182,15 +181,16 @@ async def handle_level_change(callback: CallbackQuery):
         await callback.answer()
 
 
-async def send_daily_distribution():
+async def send_daily_distribution(bot: Bot):
     try:
         current_day = datetime.now().weekday()
         active_users = db.get_all_users()
 
         for user_id in active_users:
             try:
-                if current_day in range(0, 6):
-                    words = db.get_daily_words(user_id, count=15)
+                if current_day in config.DAYS_WITH_NEW_WORDS:
+                    level = db.get_user_stats(user_id).get('level', 'A1')
+                    words = db.get_daily_words(user_id, count=config.WORDS_PER_DAY.get(level, 15))
                     if not words:
                         await bot.send_message(
                             user_id,
@@ -199,17 +199,17 @@ async def send_daily_distribution():
                         )
                         continue
 
-                    msg_text = "✨ **Новые слова на сегодня:**\n\n"
+                    msg_text = "✨ <b>Новые слова на сегодня:</b>\n\n"
                     for g, r, example in words:
-                        msg_text += f"🇩🇪 **{g}** — 🇷🇺 {r}\n"
+                        msg_text += f"🇩🇪 <b>{html.escape(g)}</b> — 🇷🇺 {html.escape(r)}\n"
                         if example:
-                            msg_text += f"📝 {example}\n"
+                            msg_text += f"📝 {html.escape(example)}\n"
                         msg_text += "\n"
 
                     msg_text += "\nГотов проверить себя? 👇"
                     await bot.send_message(user_id, msg_text, reply_markup=get_quiz_inline_keyboard("daily"))
 
-                elif current_day == 6:
+                elif current_day == config.REPEAT_DAY:
                     weekly_words = db.get_weekly_words(user_id)
                     if not weekly_words:
                         await bot.send_message(
@@ -221,7 +221,7 @@ async def send_daily_distribution():
 
                     await bot.send_message(
                         user_id,
-                        "🛎 **Воскресное повторение!**\n\n"
+                        "🛎 <b>Воскресное повторение!</b>\n\n"
                         f"На этой неделе ты изучил {len(weekly_words)} слов.\n"
                         "Пора закрепить материал! 👇",
                         reply_markup=get_quiz_inline_keyboard("weekly")
@@ -233,6 +233,15 @@ async def send_daily_distribution():
 
 
 async def main():
+    if not config.check_config():
+        return
+
+    bot = Bot(
+        token=config.TOKEN,
+        default=DefaultBotProperties(parse_mode="HTML"),
+        session=AiohttpSession(timeout=config.CONNECTION_TIMEOUT)
+    )
+
     try:
         db.init_db()
 
@@ -254,13 +263,19 @@ async def main():
             print(f"❌ Ошибка подключения: {e}")
             return
 
-        scheduler.add_job(send_daily_distribution, 'cron', hour=9, minute=0)
+        scheduler.add_job(
+            send_daily_distribution, 'cron',
+            hour=config.SCHEDULE_HOUR, minute=config.SCHEDULE_MINUTE,
+            args=[bot]
+        )
         scheduler.start()
         print("🤖 Бот запущен!")
         await dp.start_polling(bot)
     except Exception as e:
         logging.error(f"Ошибка в main: {e}")
         print(f"❌ Ошибка: {e}")
+    finally:
+        await bot.session.close()
 
 
 if __name__ == '__main__':

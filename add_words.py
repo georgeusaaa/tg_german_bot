@@ -1,7 +1,9 @@
-from database import add_words, init_db
 import sqlite3
 
-# German vocabulary A1 → B2 (~4000 words), Goethe-Institut standard
+from config import DB_NAME
+from database import add_words, init_db
+
+# German vocabulary A1 → B2 (~1450 words), Goethe-Institut standard
 # Format: (german, translation, level, example)
 
 WORDS = [
@@ -1137,27 +1139,6 @@ WORDS = [
 ]
 
 
-def main():
-    print("📚 Заполнение базы данных словами...")
-    init_db()
-    add_words(WORDS)
-
-    print("\n📊 Статистика слов по уровням:")
-    with sqlite3.connect("german_bot.db") as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT level, COUNT(*) FROM words GROUP BY level ORDER BY level")
-        for level, count in cursor.fetchall():
-            print(f"  {level}: {count} слов")
-
-    cursor.execute("SELECT COUNT(*) FROM words")
-    total = cursor.fetchone()[0]
-    print(f"\n  Всего: {total} слов")
-    print("\n✅ Готово! Теперь можно запускать бота: python main.py")
-
-
-if __name__ == "__main__":
-    main()
-
 # ───────────────────────────────────────────────────────────────
 # ДОПОЛНЕНИЕ: ещё ~3000 слов A1–B2
 # ───────────────────────────────────────────────────────────────
@@ -1698,17 +1679,17 @@ WORDS_EXTRA = [
 def main():
     print("📚 Заполнение базы данных словами...")
     init_db()
-    add_words(WORDS)
+    add_words(WORDS + WORDS_EXTRA)
 
     print("\n📊 Статистика слов по уровням:")
-    with sqlite3.connect("german_bot.db") as conn:
+    with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT level, COUNT(*) FROM words GROUP BY level ORDER BY level")
         for level, count in cursor.fetchall():
             print(f"  {level}: {count} слов")
 
-    cursor.execute("SELECT COUNT(*) FROM words")
-    total = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM words")
+        total = cursor.fetchone()[0]
     print(f"\n  Всего: {total} слов")
     print("\n✅ Готово! Теперь можно запускать бота: python main.py")
 

@@ -1,6 +1,6 @@
 # 🇩🇪 WortSchatz - Тренажер немецкого языка
 
-[![Python](https://img.shields.io/badge/Python-3.8+-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 [![Telegram](https://img.shields.io/badge/Telegram-Bot-blue.svg)](https://t.me/wortschatzB2_bot)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
@@ -21,23 +21,23 @@
 - 💡 **Примеры использования**: Каждое слово с примером в контексте
 - 🛎 **Воскресное повторение**: Закрепление материала за неделю
 - 🌍 **Многоязычная поддержка**: Русский интерфейс
-- 📚 **Большой словарный запас**: Более 1000 слов по уровням
+- 📚 **Большой словарный запас**: Более 1400 слов по уровням
 
 ## 📊 Содержание словаря
 
 | Уровень | Описание | Слов |
 |---------|----------|------|
-| A1 | Начальный | ~500 |
-| A2 | Базовый | ~300 |
-| B1 | Средний | ~220 |
-| B2 | Продвинутый | ~150 |
-| **Всего** | | **~1200** |
+| A1 | Начальный | ~535 |
+| A2 | Базовый | ~320 |
+| B1 | Средний | ~240 |
+| B2 | Продвинутый | ~365 |
+| **Всего** | | **~1450** |
 
 ## 🚀 Быстрый старт
 
 ### Требования
 
-- Python 3.8 или выше
+- Python 3.11 или выше
 - Telegram аккаунт
 - Токен бота (получить у [@BotFather](https://t.me/BotFather))
 
@@ -60,7 +60,22 @@ source venv/bin/activate
 # 4. Устанавливаем зависимости
 pip install -r requirements.txt
 
-# 5. Настраиваем бота
-Отредактируйте файл `config.py` и укажите ваш токен:
-```python
-TOKEN = "ваш_токен_бота"  # Замените на ваш токен
+# 5. Настраиваем бота: копируем шаблон и вписываем токен в BOT_TOKEN
+cp .env.example .env
+
+# 6. Заполняем базу словами (повторный запуск безопасен — дубликаты не создаются)
+python add_words.py
+
+# 7. Запускаем бота
+python main.py
+```
+
+Все настройки (токен, имя базы, время рассылки) задаются в файле `.env`.
+Файл `.env` добавлен в `.gitignore` — токен не попадёт на GitHub.
+
+## 🧪 Тесты
+
+```bash
+pip install pytest
+pytest
+```

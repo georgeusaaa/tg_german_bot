@@ -1,4 +1,5 @@
 # bot_quiz.py
+import html
 import random
 import sqlite3
 from aiogram import Router, F
@@ -19,7 +20,7 @@ def get_quiz_options(correct_russian: str, count=4) -> list:
     """Генерирует 3 ложных варианта ответа из базы и перемешивает с правильным"""
     with sqlite3.connect(DB_NAME) as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT russian FROM words WHERE russian != ? ORDER BY RANDOM() LIMIT ?",
+        cursor.execute("SELECT DISTINCT russian FROM words WHERE russian != ? ORDER BY RANDOM() LIMIT ?",
                        (correct_russian, count - 1))
         wrong_options = [row[0] for row in cursor.fetchall()]
 
@@ -32,12 +33,15 @@ def get_quiz_options(correct_russian: str, count=4) -> list:
     return options
 
 
-def make_quiz_keyboard(options: list, correct_answer: str) -> InlineKeyboardMarkup:
-    """Создает инлайн-кнопки вариантов ответов"""
+def make_quiz_keyboard(options: list, correct_answer: str, question_index: int) -> InlineKeyboardMarkup:
+    """Создает инлайн-кнопки вариантов ответов.
+
+    Номер вопроса в callback_data защищает от нажатия кнопок старых вопросов.
+    """
     buttons = []
     for opt in options:
         is_correct = "yes" if opt == correct_answer else "no"
-        buttons.append([InlineKeyboardButton(text=opt, callback_data=f"quiz_ans:{is_correct}")])
+        buttons.append([InlineKeyboardButton(text=opt, callback_data=f"quiz_ans:{question_index}:{is_correct}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -97,9 +101,9 @@ async def send_next_question(message: Message, state: FSMContext):
             stats = db.get_user_stats(user_id)
 
             await message.answer(
-                f"🏁 **Тест завершен!**\n\n"
+                f"🏁 <b>Тест завершен!</b>\n\n"
                 f"📊 Результат: {score} из {total} правильных ответов.\n"
-                f"🔥 Твой стрик: **{new_streak} дней** непрерывных занятий!\n"
+                f"🔥 Твой стрик: <b>{new_streak} дней</b> непрерывных занятий!\n"
                 f"📚 Всего изучено слов: {stats.get('total_words', 0)}\n"
                 f"🎯 Точность: {round(stats.get('correct_answers', 0) / max(1, stats.get('total_answers', 1)) * 100)}%"
             )
@@ -111,47 +115,50 @@ async def send_next_question(message: Message, state: FSMContext):
 
     german_word, correct_russian, example = pool[idx]
     options = get_quiz_options(correct_russian)
-    kb = make_quiz_keyboard(options, correct_answer=correct_russian)
+    kb = make_quiz_keyboard(options, correct_answer=correct_russian, question_index=idx)
 
     await state.set_state(QuizStates.answering)
 
     # Формируем сообщение
     question_text = f"❓ Вопрос {idx + 1} из {total}\n\n"
-    question_text += f"🇩🇪 **{german_word}**\n\n"
-    question_text += f"Как переводится это слово?"
+    question_text += f"🇩🇪 <b>{html.escape(german_word)}</b>\n\n"
+    question_text += "Как переводится это слово?"
 
     # Добавляем подсказку с примером, если включено
     if data.get('show_examples', False) and example:
-        question_text += f"\n\n💡 Пример: {example}"
+        question_text += f"\n\n💡 Пример: {html.escape(example)}"
 
     await message.answer(question_text, reply_markup=kb)
 
 
 @router.callback_query(QuizStates.answering, F.data.startswith("quiz_ans:"))
 async def handle_answer(callback: CallbackQuery, state: FSMContext):
-    is_correct = callback.data.split(":")[1]
+    _, question_index, is_correct = callback.data.split(":")
     data = await state.get_data()
 
     score = data.get('score', 0)
     idx = data.get('current_index', 0)
     pool = data.get('words_pool', [])
 
-    if idx < len(pool):
-        german_word, correct_russian, example = pool[idx]
+    # Кнопка от уже отвеченного вопроса — игнорируем, чтобы не сбить счёт
+    if int(question_index) != idx or idx >= len(pool):
+        await callback.answer("Этот вопрос уже отвечен")
+        return
 
-        if is_correct == "yes":
-            score += 1
-            await callback.message.answer("✅ **Правильно!** 🎉")
-        else:
-            response = f"❌ **Неверно.**\n\n"
-            response += f"Правильно: **{german_word}** — это **{correct_russian}**"
-            if example:
-                response += f"\n\n📝 Пример: {example}"
-            await callback.message.answer(response)
+    german_word, correct_russian, example = pool[idx]
+    db.record_answer(callback.from_user.id, is_correct == "yes")
 
-        await state.update_data(score=score, current_index=idx + 1)
+    if is_correct == "yes":
+        score += 1
+        await callback.message.answer("✅ <b>Правильно!</b> 🎉")
     else:
-        await state.update_data(current_index=idx + 1)
+        response = "❌ <b>Неверно.</b>\n\n"
+        response += f"Правильно: <b>{html.escape(german_word)}</b> — это <b>{html.escape(correct_russian)}</b>"
+        if example:
+            response += f"\n\n📝 Пример: {html.escape(example)}"
+        await callback.message.answer(response)
+
+    await state.update_data(score=score, current_index=idx + 1)
 
     await callback.answer()
     await send_next_question(callback.message, state)

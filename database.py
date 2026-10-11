@@ -66,21 +66,48 @@ def init_db():
             )
         ''')
 
-        # Проверяем, существует ли таблица user_stats
-        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='user_stats'")
-        if not cursor.fetchone():
-            cursor.execute('''
-                CREATE TABLE user_stats (
-                    user_id INTEGER PRIMARY KEY,
-                    total_words INTEGER DEFAULT 0,
-                    correct_answers INTEGER DEFAULT 0,
-                    total_answers INTEGER DEFAULT 0,
-                    FOREIGN KEY (user_id) REFERENCES users(user_id)
-                )
-            ''')
-            print("✅ Создана таблица user_stats")
+        _deduplicate_words(cursor)
+
+        # Уникальный индекс: повторный запуск add_words.py больше не создаёт дубликаты
+        cursor.execute('''
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_words_german_russian_level
+            ON words (german, russian, level)
+        ''')
 
         conn.commit()
+
+
+def _deduplicate_words(cursor):
+    """Удаляет дубликаты слов, оставшиеся от старых запусков add_words.py.
+
+    Выданные пользователям слова переносятся на сохраняемую копию,
+    чтобы не потерять историю изучения.
+    """
+    cursor.execute('''
+        SELECT COUNT(*) FROM words
+        WHERE id NOT IN (SELECT MIN(id) FROM words GROUP BY german, russian, level)
+    ''')
+    duplicates = cursor.fetchone()[0]
+    if not duplicates:
+        return
+
+    cursor.execute('''
+        UPDATE OR IGNORE user_words SET word_id = (
+            SELECT MIN(w2.id) FROM words w1
+            JOIN words w2
+              ON w1.german = w2.german AND w1.russian = w2.russian AND w1.level = w2.level
+            WHERE w1.id = user_words.word_id
+        )
+    ''')
+    cursor.execute('''
+        DELETE FROM user_words
+        WHERE word_id NOT IN (SELECT MIN(id) FROM words GROUP BY german, russian, level)
+    ''')
+    cursor.execute('''
+        DELETE FROM words
+        WHERE id NOT IN (SELECT MIN(id) FROM words GROUP BY german, russian, level)
+    ''')
+    print(f"✅ Удалено дубликатов слов: {duplicates}")
 
 
 def register_user(user_id: int):
@@ -218,6 +245,19 @@ def update_streak(user_id: int) -> int:
         ''', (new_streak, str(today), user_id))
         conn.commit()
         return new_streak
+
+
+def record_answer(user_id: int, is_correct: bool):
+    """Учитывает ответ в тесте для статистики точности"""
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute('''
+            UPDATE user_stats
+            SET total_answers = total_answers + 1,
+                correct_answers = correct_answers + ?
+            WHERE user_id = ?
+        ''', (1 if is_correct else 0, user_id))
+        conn.commit()
 
 
 def get_user_streak(user_id: int) -> int:
